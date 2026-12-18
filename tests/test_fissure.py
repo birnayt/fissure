@@ -434,3 +434,34 @@ def test_duplicate_and_integer_lattice_rows_terminate():
     X_dup = np.repeat(np.vstack([X_tight, X_b1, X_b2]), 2, axis=0).astype(np.float32)
     m_dup = Fissure(device="cpu").fit(X_dup)
     assert m_dup.n_clusters_ >= 2 and len(m_dup.labels_) == len(X_dup)
+
+
+def test_disconnected_tiny_subtree_absorbs_to_nearest_sibling_centroid():
+    """Disconnected sub-min_sz subtrees attach to their nearest sibling candidate centroid instead of arbitrary index 0."""
+    rng = np.random.default_rng(42)
+    b1 = rng.normal(0.0, 1.0, (1000, 10)).astype(np.float32)
+    b2 = rng.normal(0.0, 1.0, (1000, 10)).astype(np.float32)
+    b2[:, 0] += 12.0
+    b3 = rng.normal(0.0, 1.0, (1000, 10)).astype(np.float32)
+    b3[:, 0] += 24.0
+
+    placements = [
+        (np.array([-25.0] + [0.0] * 9, dtype=np.float32), 0),
+        (np.array([12.0, 25.0] + [0.0] * 8, dtype=np.float32), 1),
+        (np.array([49.0] + [0.0] * 9, dtype=np.float32), 2),
+    ]
+    for center, expected_idx in placements:
+        tiny = rng.normal(0.0, 1e-4, (6, 10)).astype(np.float32) + center
+        X = np.vstack([b1, b2, b3, tiny])
+        m = Fissure(device="cpu").fit(X)
+        assert m.n_clusters_ == 3
+        maj = [
+            int(np.bincount(m.labels_[:1000]).argmax()),
+            int(np.bincount(m.labels_[1000:2000]).argmax()),
+            int(np.bincount(m.labels_[2000:3000]).argmax()),
+        ]
+        assert len(set(maj)) == 3
+        assert np.all(m.labels_[3000:] == maj[expected_idx])
+        perm = rng.permutation(len(X))
+        mp = Fissure(device="cpu").fit(X[perm])
+        assert adjusted_rand_score(m.labels_[perm], mp.labels_) == 1.0

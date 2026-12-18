@@ -352,6 +352,24 @@ class Fissure:
                 return s2_ord[tin2[cl[0]] : tout2[cl[0]]]
             return np.concatenate([s2_ord[tin2[u] : tout2[u]] for u in cl])
 
+        def pick_absorption_target(small_idx: np.ndarray, cands: List[List[int]]) -> int:
+            if len(cands) == 1 or len(small_idx) == 0:
+                return 0
+            cand_idx = [get1(cl) for cl in cands]
+            Ws = W1[small_idx]
+            w_scores = [float(Ws[:, ci].sum()) for ci in cand_idx]
+            if max(w_scores) > 0.0:
+                return max(range(len(cands)), key=lambda j: w_scores[j])
+            mu_s = X1_64[small_idx].mean(axis=0)
+            return min(
+                range(len(cands)),
+                key=lambda j: (
+                    float(np.sum((X1_64[cand_idx[j]].mean(axis=0) - mu_s) ** 2))
+                    if len(cand_idx[j]) > 0
+                    else float("inf")
+                ),
+            )
+
         # 4. Uniform bottom-up certification across all binary merges (no ranked[:3] cap, no early break)
         active: Dict[int, List[List[int]]] = {}
         for m in range(len(merges)):
@@ -366,14 +384,12 @@ class Fissure:
                 active[v] = [[v]]
                 continue
             if sa_tot < min_sz:
-                ia1 = get1(ca[0])
-                best_j = max(range(len(cb)), key=lambda j: float(W1[ia1][:, get1(cb[j])].sum()))
+                best_j = pick_absorption_target(get1(ca[0]), cb)
                 cb[best_j] = cb[best_j] + ca[0]
                 active[v] = cb
                 continue
             if sb_tot < min_sz:
-                ib1 = get1(cb[0])
-                best_i = max(range(len(ca)), key=lambda i: float(W1[get1(ca[i])][:, ib1].sum()))
+                best_i = pick_absorption_target(get1(cb[0]), ca)
                 ca[best_i] = ca[best_i] + cb[0]
                 active[v] = ca
                 continue
